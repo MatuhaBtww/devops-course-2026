@@ -52,5 +52,16 @@ writable_paths=$(find /var/www/devops-site -perm -o+w) || writable_paths='find f
 check 'No world-writable paths in web root' '' "$writable_paths"
 check 'TLS private key permissions' 600 "$(sudo stat -c '%a' /etc/ssl/private/devops.key)"
 
+echo '[5] Containers'
+check 'Docker active' active "$(systemctl is-active docker)"
+check 'Database healthy' healthy "$(docker inspect -f '{{.State.Health.Status}}' app-db-1)"
+listeners=$(ss -H -tln) || listeners=''
+port_status=fail
+if awk '$4 == "127.0.0.1:5000" {app=1; next} $4 ~ /:(5000|5432)$/ {bad=1} END {exit !(app && !bad)}' <<< "$listeners"; then
+    port_status=ok
+fi
+check 'App on loopback only; no published PostgreSQL port' ok "$port_status"
+check 'Compose dotenv permissions' 600 "$(stat -c '%a' "$HOME/app/.env")"
+
 printf 'Passed: %d, failed: %d\n' "$PASS" "$FAIL"
 if ((FAIL > 0)); then exit 1; fi

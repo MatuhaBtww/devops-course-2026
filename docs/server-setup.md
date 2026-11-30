@@ -123,3 +123,41 @@ server {
 Активировать `sudo ln -s /etc/nginx/sites-available/devops-site /etc/nginx/sites-enabled/devops-site`, отключить ссылку `sudo unlink /etc/nginx/sites-enabled/default`, затем `sudo nginx -t && sudo systemctl reload nginx`. Проверить `curl -I http://devops.local` и `curl --cacert ~/devops.crt -I https://devops.local/`.
 
 На Windows использовать существующий Linux-клиент WSL с `rsync`, `curl`, `git`, рабочим `ssh devops`, сертификатом в его домашнем каталоге и разрешением `devops.local`. Из рабочей копии выполнить `bash scripts/deploy.sh --dry-run`, затем `bash scripts/deploy.sh`. Проверить HTTP `404` и собственное тело страницы по адресу `https://devops.local/no-such-page`. Создать снимок `04-nginx-https` после проверки HTTPS. Для отрицательных проверок аудита использовать `AUDIT_CERT_MIN_DAYS=366 bash ~/audit.sh` и, отдельно, временно установить `666` для `index.html`, затем вернуть `644`.
+
+## 9. Контейнеризация
+
+Установить `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin` и `docker-compose-plugin` из [официального APT-репозитория Docker для Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Версии на данном узле проверить `docker version` и `docker compose version`. Добавить `devops` в группу `docker` через `sudo usermod -aG docker devops`. Проверить состав `getent group docker` и доступ в новой SSH-сессии через `docker run --rm hello-world`. Доступ к сокету Docker выдавать только доверенному администратору.
+
+На хосте из корня репозитория выполнить:
+
+```bash
+rsync -avz --delete --exclude=.env --dry-run app/ devops:app/
+rsync -avz --delete --exclude=.env app/ devops:app/
+```
+
+На госте проект находится в `/home/devops/app`. При первом развёртывании создать `.env` на сервере с правами `600` и случайным паролем:
+
+```bash
+cd ~/app
+if [ ! -e .env ]; then
+    (umask 077; sed "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env.example > .env)
+fi
+docker compose up -d --build
+docker compose ps
+```
+
+Оставить `.env` на госте. Сервисы `app` и `db` используют сеть `app_backend`. Встроенный DNS разрешает имя `db`. Каталог данных PostgreSQL `/var/lib/postgresql/data` расположен в именованном томе `app_db_data`. Команда `docker compose down` сохраняет данные. В учебном опыте `docker compose down -v` сбрасывает счётчик удалением тома.
+
+Порт `127.0.0.1:5000/tcp` опубликован для Nginx внутри VM, порт `5432/tcp` не опубликован. В HTTPS-блоке `/etc/nginx/sites-available/devops-site` добавить:
+
+```nginx
+location /app/ {
+    proxy_pass http://127.0.0.1:5000/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Проверить `sudo nginx -t && sudo systemctl reload nginx`, обращение по `https://devops.local/app/health` через `curl --cacert ~/devops.crt`, доступность статического `/`, `docker compose exec app id` и `bash ~/audit.sh`. После проверки сохранить снимок `05-docker-compose`.
