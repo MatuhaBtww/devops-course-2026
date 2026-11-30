@@ -75,3 +75,51 @@ sudo ufw status numbered
 - `03-ssh-hardened` после применения `sshd` и проверок свежих подключений.
 
 Проверить дерево командой `VBoxManage snapshot devops-vm list`. На госте выполнить `bash ~/audit.sh` после доставки `scripts/audit.sh`. На штатной конфигурации ожидается код `0`, при временном `MaxAuthTries 10` код `1`. Вернуть `MaxAuthTries 3` и повторно проверить аудит.
+
+## 8. Веб-сервер
+
+На госте установить `sudo apt install -y nginx rsync` после `sudo apt update`. Создать каталог `sudo install -d -o devops -g devops -m 755 /var/www/devops-site`. Файлы ресурса принадлежат `devops` и имеют права `644`: `www-data` читает их и проходит по каталогам, а доставку выполняет `devops`.
+
+Сформировать сертификат сроком на 365 дней с именем `devops.local` в SAN:
+
+```bash
+sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/ssl/private/devops.key -out /etc/ssl/certs/devops.crt \
+  -subj '/CN=devops.local' -addext 'subjectAltName=DNS:devops.local'
+sudo chmod 600 /etc/ssl/private/devops.key
+sudo chmod 644 /etc/ssl/certs/devops.crt
+```
+
+Владелец ключа и сертификата `root`. На хост скопировать сертификат командой `scp devops:/etc/ssl/certs/devops.crt ~/devops.crt`. Закрытый ключ остаётся на сервере.
+
+Создать `/etc/nginx/sites-available/devops-site`:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name devops.local;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name devops.local;
+    ssl_certificate /etc/ssl/certs/devops.crt;
+    ssl_certificate_key /etc/ssl/private/devops.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    root /var/www/devops-site;
+    index index.html;
+    location / {
+        try_files $uri $uri/ =404;
+    }
+    error_page 404 /404.html;
+    access_log /var/log/nginx/devops-site.access.log;
+    error_log /var/log/nginx/devops-site.error.log;
+}
+```
+
+Активировать `sudo ln -s /etc/nginx/sites-available/devops-site /etc/nginx/sites-enabled/devops-site`, отключить ссылку `sudo unlink /etc/nginx/sites-enabled/default`, затем `sudo nginx -t && sudo systemctl reload nginx`. Проверить `curl -I http://devops.local` и `curl --cacert ~/devops.crt -I https://devops.local/`.
+
+На Windows использовать существующий Linux-клиент WSL с `rsync`, `curl`, `git`, рабочим `ssh devops`, сертификатом в его домашнем каталоге и разрешением `devops.local`. Из рабочей копии выполнить `bash scripts/deploy.sh --dry-run`, затем `bash scripts/deploy.sh`. Проверить HTTP `404` и собственное тело страницы по адресу `https://devops.local/no-such-page`. Создать снимок `04-nginx-https` после проверки HTTPS. Для отрицательных проверок аудита использовать `AUDIT_CERT_MIN_DAYS=366 bash ~/audit.sh` и, отдельно, временно установить `666` для `index.html`, затем вернуть `644`.
