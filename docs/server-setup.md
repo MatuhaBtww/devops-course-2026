@@ -161,3 +161,22 @@ location /app/ {
 ```
 
 Проверить `sudo nginx -t && sudo systemctl reload nginx`, обращение по `https://devops.local/app/health` через `curl --cacert ~/devops.crt`, доступность статического `/`, `docker compose exec app id` и `bash ~/audit.sh`. После проверки сохранить снимок `05-docker-compose`.
+
+## 10. Ansible
+
+Проект `ansible/` запускается из Linux/WSL на управляющем узле. Цель: отдельный чистый стенд Ubuntu Server 24.04 amd64 для ПР №11, с разрешённым SSH на порту 22. Не применять поверх работающих ПР №7–8: их приложение уже занимает 127.0.0.1:5000, а SSH перенесён на 2222.
+
+`inventory/bootstrap.ini` использует `student` и пароль через интерактивный запрос. `inventory/prod.ini` использует `devops` и отдельный ключ `~/.ssh/devops_vm`. Сверить ключ хоста до первого подключения. Роли `base`, `ssh`, `nginx` и `app` обслуживают пакеты, доступ и UFW, reverse proxy и контейнер соответственно.
+
+Образ: `ghcr.io/matuhabtww/devops-ci-app`. Перед запуском задать в `DEVOPS_VM_HOST` фактический IP Host-only, в `DEVOPS_APP_TAG` полный SHA подтверждённого зелёного образа. Порт приложения `127.0.0.1:5000`. Контрольные URL: `http://127.0.0.1:5000/health` на VM и `http://$DEVOPS_VM_HOST/health` с управляющего узла через Nginx.
+
+```bash
+cd ansible
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook --syntax-check site.yml
+ansible-playbook -i inventory/bootstrap.ini site.yml --ask-pass --ask-become-pass
+ansible-playbook site.yml
+ansible-playbook verify.yml
+```
+
+Фактические адрес, SHA развёрнутого образа и `PLAY RECAP` фиксируются после запуска на стенде.

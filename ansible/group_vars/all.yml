@@ -1,0 +1,7 @@
+---
+ansible_host: "{{ lookup('ansible.builtin.env', 'DEVOPS_VM_HOST') }}"
+app_image: "ghcr.io/matuhabtww/devops-ci-app"
+app_tag: "{{ lookup('ansible.builtin.env', 'DEVOPS_APP_TAG') }}"
+app_container_name: "devops-ci-app"
+app_host_port: 5000
+app_internal_port: 5000

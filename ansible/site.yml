@@ -1,0 +1,19 @@
+---
+- name: Configure and deploy devops VM
+  hosts: vm
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Require target address and an immutable GHCR tag
+      ansible.builtin.assert:
+        that:
+          - ansible_host | length > 0
+          - app_tag is match("^[0-9a-f]{40}$")
+        fail_msg: Set DEVOPS_VM_HOST and DEVOPS_APP_TAG or supply app_tag as an extra variable.
+    - name: Gather host facts
+      ansible.builtin.setup:
+  roles:
+    - base
+    - ssh
+    - nginx
+    - app
